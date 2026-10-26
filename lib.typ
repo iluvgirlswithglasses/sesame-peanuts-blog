@@ -183,6 +183,9 @@
   // Display the article's contents.
   v(29pt, weak: true)
   body
+
+  // Display the bibliography, if any.
+  bibliography
 }
 
 // The ASM template also provides a theorem function.
