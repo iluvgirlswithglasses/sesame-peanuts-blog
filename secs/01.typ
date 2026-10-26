@@ -62,7 +62,7 @@ Proseg @proseg2025 is a promising case: it also models each cell's expression pr
 
 This blog proposes a new transcript-to-cell segmentation method, sesame-peanuts, that is entirely unsupervised, capable of efficiently and accurately sort the mixing transcripts. Formally, its inputs are:
 
-- *Transcripts list* in format $(x, y, "gene")$
+- *Transcripts list* in format $(x, y, g)$ where $g$ is gene
 - *Nuclei segmentation*
 - (Optionally) *membrane segmentation*
 
@@ -71,4 +71,14 @@ And its output is:
 - A denoised CELLxGENE expression matrix.
 
 The rationale behind the word "denoised" is clear: the mixed transcripts act as noise. Sesame-peanuts sorts them out, so its effect is denoising.
+
+The core idea of sesame-peanuts is to model each cell with an arm for each gene. Each arm stretches out from the cell's polygon. How far it reaches is learned from the data; how hard it pulls depends on how much the cell expresses the gene; the pull force decreases as the distance increase. For this macrophage, the AIF1 cloud is dense which says its pull force is strong; while the MALL cloud is much more faint. Each $(x, y, g)$ transcript is then assigned to cell whose arm for $g$ is strongest at coordinates $(x, y)$. It's like a tug of war. With this mechanism, a cell can reclaim its lost transcripts from other cells' polygon; and likewise, can loose transcripts to its neighbours -- exactly like the problem statement stated.
+
+#figure(
+  stack(
+    image("../imgs/ch01/prob-cloud.png"),
+    image("../imgs/ch01/prob-share.png"),
+  ),
+  caption: [A macrophage's arms for 6 genes.],
+)
 
