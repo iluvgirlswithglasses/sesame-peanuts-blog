@@ -80,5 +80,5 @@ The core idea of sesame-peanuts is to model each cell with an arm for each gene.
     image("../imgs/ch01/prob-share.png"),
   ),
   caption: [A macrophage's arms for 6 genes.],
-)
+) <fig_ch01_macrophage_arms>
 
