@@ -13,7 +13,7 @@ In single-cell spatial transcriptomics, many downstream analyses are done on the
     image("../imgs/ch01/challenges-1.png"),
     image("../imgs/ch01/challenges-2.png"),
   ),
-  caption: [Image of macrophages sitting very close to, or on top of, many tumour cells. Dataset is Xenium Human Lung Cancer #txt_mute[(!TODO citation here)], marker genes are provided by @proseg2025.],
+  caption: [Image of macrophages sitting very close to, or on top of, a sheet of tumour cells. Dataset is Xenium Human Lung Cancer #txt_mute[(!TODO citation here)], marker genes are provided by @proseg2025.],
 ) <fig_ch01_lung_cancer_demo_region>
 
 @fig_ch01_lung_cancer_demo_region shows the physical limitation of cell segmentation: there is no cut that separate transcripts of macrophages from tumour. Whatever boundary we draw for the macrophage, tumour transcripts are gonna leak in. So what if we just let them mix as-is? There are 3 kind of damages, ordered from least to worst:
@@ -80,5 +80,5 @@ The core idea of sesame-peanuts is to model each cell with an arm for each gene.
     image("../imgs/ch01/prob-share.png"),
   ),
   caption: [A macrophage's arms for 6 genes.],
-)
+) <fig_ch01_macrophage_arms>
 
