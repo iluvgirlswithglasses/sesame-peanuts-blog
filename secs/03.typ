@@ -7,29 +7,8 @@
 Sesame-peanuts takes the transcripts list, the nuclei segmentation and, if available, the membrane segmentation, and returns a CELL#sym.times;GENE matrix. In between are five steps (@fig_ch03_overview). The first two describe _where_ a cell's transcripts can be found; the next two describe _which genes_ a cell makes. The two meet in the tug of war of step 4, where every cell pulls on the transcripts around it.
 
 #figure(
-  {
-    set par(justify: false)
-    let panel(title, body, height: 6.5em) = rect(
-      width: 100%,
-      height: height,
-      inset: 0.6em,
-      stroke: 0.5pt + rgb("888888"),
-      radius: 3pt,
-      align(center, stack(spacing: 0.6em, strong(title), txt_smol(body))),
-    )
-    grid(
-      columns: (1fr, 1fr, 1.4fr, 1.1fr),
-      column-gutter: 0.5em,
-      row-gutter: 0.5em,
-      panel[1\. Cells][Nucleus + membrane outlines #sym.arrow one cell.],
-      panel[2\. Reach][A halo around the cell; pull vs. distance: steep core, long tail.],
-      grid.cell(rowspan: 2, panel(height: 13.5em)[4\. Tug of war][Two cells pull on one transcript; arrow thickness = reach #sym.times cell profile. #linebreak() #sym.arrow.ccw reassign transcripts #sym.arrows.lr update cell profiles.]),
-      grid.cell(rowspan: 2, panel(height: 13.5em)[5\. Final call][Each transcript coloured by its winning cell, grey for background; the CELL#sym.times;GENE matrix.]),
-      [], panel[3\. Cell profiles][Nuclear counts #sym.arrow Leiden clusters #sym.arrow each cell starts from its cluster profile.],
-    )
-    txt_mute[!TODO: replace with the drawn diagram, composed from the panels of @fig_ch03_step1 to @fig_ch03_step5.]
-  },
-  caption: [Overview of sesame-peanuts. Steps 1--2 model space, steps 3--4 model expression.],
+  image("../imgs/ch03/overview.png"),
+  caption: [Overview of sesame-peanuts, on the close-up of @fig_ch01_lung_cancer_demo_region. Steps 1--2 model where a cell's transcripts land, steps 3--4 which genes it makes; they meet in the tug of war of step 4, which alternates until the assignment settles.],
 ) <fig_ch03_overview>
 
 === Step 1 -- Build the cells

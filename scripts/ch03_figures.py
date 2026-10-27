@@ -297,29 +297,41 @@ def step1_cells(sc: Scene) -> None:
     save(fig, "step1-cells.png")
 
 
-def step2_reach(sc: Scene) -> None:
-    """The macrophage's cloud and the learned pull-vs-distance curve."""
-    s, k = sc.s, sc.s["kernel"]
-    fig, axes = plt.subplots(1, 2, figsize=(8.6, 4.2), gridspec_kw={"width_ratios": [1, 1.05]})
-    ax = axes[0]
-    cloud = s["cloud"]
+def draw_cloud(sc: Scene, ax, edges="#5c6070") -> None:
+    """The macrophage's cloud over the cell outlines."""
+    cloud = sc.s["cloud"]
     shown = np.where(cloud >= cloud.max() * 1e-3, cloud, np.nan)
     ax.imshow(shown / cloud.max(), cmap="magma_r", extent=(0, SIDE_UM, SIDE_UM, 0),
               norm=matplotlib.colors.LogNorm(vmin=1e-3, vmax=1))
-    polys(ax, sc.src.cell[sc.vis], edges="#5c6070", lw=0.45, z=2)
+    polys(ax, sc.src.cell[sc.vis], edges=edges, lw=0.45, z=2)
     sc.hot_outline(ax)
+
+
+def pull_curve(k, d: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Core and tail of the learned kernel at distances ``d`` (µm), relative to d = 0."""
+    sigma, ell, rho = k.sigma * MPP, k.ell * MPP, k.rho
+    core = (1 - rho) * np.exp(-(d**2) / (2 * sigma**2)) / (2 * math.pi * sigma**2)
+    tail = rho * np.exp(-d / ell) / (2 * math.pi * ell**2)
+    top = core[0] + tail[0]
+    return core / top, tail / top
+
+
+def step2_reach(sc: Scene) -> None:
+    """The macrophage's cloud and the learned pull-vs-distance curve."""
+    k = sc.s["kernel"]
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 4.2), gridspec_kw={"width_ratios": [1, 1.05]})
+    ax = axes[0]
+    draw_cloud(sc, ax)
     frame(ax, "the macrophage's arm (its cloud)")
 
     ax = axes[1]
     sigma, ell, rho = k.sigma * MPP, k.ell * MPP, k.rho
     d = np.linspace(0, 12, 400)
-    core = (1 - rho) * np.exp(-(d**2) / (2 * sigma**2)) / (2 * math.pi * sigma**2)
-    tail = rho * np.exp(-d / ell) / (2 * math.pi * ell**2)
-    top = (core + tail)[0]
-    ax.semilogy(d, (core + tail) / top, color="k", lw=2, label="pull")
-    ax.semilogy(d, np.maximum(core / top, 1e-6), color="#4338a8", ls="--",
+    core, tail = pull_curve(k, d)
+    ax.semilogy(d, core + tail, color="k", lw=2, label="pull")
+    ax.semilogy(d, np.maximum(core, 1e-6), color="#4338a8", ls="--",
                 label=f"core: {sigma:.2f} µm (imaging noise)")
-    ax.semilogy(d, np.maximum(tail / top, 1e-6), color=TYPE_COLORS[MACROPHAGES], ls="--",
+    ax.semilogy(d, np.maximum(tail, 1e-6), color=TYPE_COLORS[MACROPHAGES], ls="--",
                 label=f"tail: {ell:.2f} µm, {100 * rho:.0f}% of mRNA (3D spread)")
     ax.set_ylim(1e-4, 1.5)
     ax.set_xlim(0, 12)
@@ -410,6 +422,37 @@ def pick_transcript(sc: Scene) -> int | None:
     return best
 
 
+def draw_tug(sc: Scene, ax, fontsize: float = 8, length: float = ARROW_UM) -> int | None:
+    """Cells filled by type, and arrows from one contested transcript towards the
+    strongest cell of each type, thick as that type's share. Returns the transcript."""
+    s, data, src = sc.s, sc.data, sc.src
+    names = sc.type_name("final")
+    polys(ax, src.cell[sc.vis], faces=[type_color(names[i]) for i in sc.vis], edges="white",
+          lw=0.8, alpha=0.3)
+    sc.hot_outline(ax)
+    i = pick_transcript(sc)
+    if i is None:
+        return None
+    tx, ty = xy(data.x[i], data.y[i])
+    pulls = per_type_pulls(sc, i)
+    for c, share in [p for p in pulls[:3] if p[1] >= 0.01]:
+        cx, cy = xy(*src.position[c])
+        d = np.hypot(cx - tx, cy - ty) or 1.0
+        ex, ey = tx + length * (cx - tx) / d, ty + length * (cy - ty) / d
+        col = type_color(names[c])
+        ax.add_patch(FancyArrowPatch((tx, ty), (ex, ey), arrowstyle="-|>",
+                                     mutation_scale=7 + 9 * share, lw=0.8 + 4 * share,
+                                     color=col, shrinkA=3, shrinkB=0, zorder=5))
+        lx, ly = tx + (length + 2.6) * (cx - tx) / d, ty + (length + 2.6) * (cy - ty) / d
+        ax.text(lx, ly, f"{100 * share:.0f}%", ha="center", va="center", fontsize=fontsize,
+                color=col, fontweight="bold", zorder=6,
+                bbox={"fc": "white", "ec": "none", "alpha": 0.8, "pad": 0.6})
+    ax.scatter([tx], [ty], marker="*", s=170, c="k", ec="white", lw=0.8, zorder=7)
+    log.info("contested %s transcript: %s, background %.3f", sc.genes[i],
+             [(str(names[c]), round(p, 3)) for c, p in pulls], float(s["r0"][i]))
+    return i
+
+
 def step4_tug(sc: Scene) -> None:
     """One contested transcript, and the tumour-marker transcripts inside the macrophage
     over the EM rounds."""
@@ -418,37 +461,13 @@ def step4_tug(sc: Scene) -> None:
     gs = fig.add_gridspec(1, 5, width_ratios=[1.35, 1, 1, 1, 1], wspace=0.08)
 
     ax = fig.add_subplot(gs[0])
-    names = sc.type_name("final")
-    polys(ax, src.cell[sc.vis], faces=[type_color(names[i]) for i in sc.vis], edges="white",
-          lw=0.8, alpha=0.3)
-    sc.hot_outline(ax)
-    i = pick_transcript(sc)
+    i = draw_tug(sc, ax)
     if i is not None:
-        tx, ty = xy(data.x[i], data.y[i])
-        pulls = per_type_pulls(sc, i)
-        for c, share in [p for p in pulls[:3] if p[1] >= 0.01]:  # thickness = share
-            cx, cy = xy(*src.position[c])
-            d = np.hypot(cx - tx, cy - ty) or 1.0
-            ex, ey = tx + ARROW_UM * (cx - tx) / d, ty + ARROW_UM * (cy - ty) / d
-            col = type_color(names[c])
-            ax.add_patch(FancyArrowPatch((tx, ty), (ex, ey), arrowstyle="-|>",
-                                         mutation_scale=8 + 12 * share,
-                                         lw=0.6 + 6 * share, color=col, shrinkA=3,
-                                         shrinkB=0, zorder=5))
-            lx, ly = tx + (ARROW_UM + 2.6) * (cx - tx) / d, ty + (ARROW_UM + 2.6) * (cy - ty) / d
-            ax.text(lx, ly, f"{100 * share:.0f}%", ha="center", va="center", fontsize=8,
-                    color=col, fontweight="bold", zorder=6,
-                    bbox={"fc": "white", "ec": "none", "alpha": 0.8, "pad": 0.6})
-        bg = float(s["r0"][i])
-        ax.text(1.5, 1.5, f"background: {100 * bg:.0f}%", ha="left", va="top", fontsize=8,
-                color="#52514e", zorder=6,
+        ax.text(1.5, 1.5, f"background: {100 * float(s['r0'][i]):.0f}%", ha="left",
+                va="top", fontsize=8, color="#52514e", zorder=6,
                 bbox={"fc": "white", "ec": "none", "alpha": 0.8, "pad": 0.8})
-        ax.scatter([tx], [ty], marker="*", s=170, c="k", ec="white", lw=0.8, zorder=7)
-        frame(ax, f"tug of war over one {sc.genes[i]} transcript")
-        log.info("contested %s transcript: %s, background %.3f", sc.genes[i],
-                 [(str(names[c]), round(p, 3)) for c, p in pulls], bg)
-    else:
-        frame(ax, "tug of war")
+    frame(ax, "tug of war" if i is None else f"tug of war over one {sc.genes[i]} transcript")
+    names = sc.type_name("final")
 
     zt = s["zoom_t"]
     inside = sc.tumour_in_hot()
@@ -531,6 +550,142 @@ def own_profile(sc: Scene) -> None:
     save(fig, "own-profile.png")
 
 
+OVERVIEW_SIZE = (19.0, 6.4)  # inches
+OVERVIEW_PANEL = 0.52  # panel height, fraction of the figure height
+OVERVIEW_BOTTOM = 0.2  # panel bottom; captions sit below
+OVERVIEW_GAP = 0.034  # between panels, fraction of the figure width
+
+
+def overview(sc: Scene) -> None:
+    """Figure 4: the five steps on the close-up, space and expression bracketed, with the
+    loop of step 4 drawn out."""
+    s, data, src = sc.s, sc.data, sc.src
+    fig = plt.figure(figsize=OVERVIEW_SIZE)
+    w_fig, h_fig = OVERVIEW_SIZE
+    side = OVERVIEW_PANEL * h_fig / w_fig
+    left = (1 - 5 * side - 4 * OVERVIEW_GAP) / 2
+    x0 = [left + k * (side + OVERVIEW_GAP) for k in range(5)]
+    top = OVERVIEW_BOTTOM + OVERVIEW_PANEL
+    axes = [fig.add_axes((x, OVERVIEW_BOTTOM, side, OVERVIEW_PANEL)) for x in x0]
+    names = sc.type_name("final")
+    vis = sc.vis
+
+    # 1 -- cells
+    ax = axes[0]
+    nuclei = [g for g in s["raw_nuclei"] if g is not None]
+    polys(ax, src.cell[vis], faces="#f3f4f8", edges="#ffb000", lw=0.9)
+    polys(ax, [nuclei[i] for i in visible(nuclei)], faces="#5c6bc0", edges="none",
+          alpha=0.55, z=2)
+    sc.hot_outline(ax)
+
+    # 2 -- reach
+    ax = axes[1]
+    draw_cloud(sc, ax, edges="#8a8f9c")
+    ins = ax.inset_axes((0.64, 0.68, 0.33, 0.29))
+    d = np.linspace(0, 10, 300)
+    core, tail = pull_curve(s["kernel"], d)
+    ins.semilogy(d, core + tail, color="k", lw=1.6)
+    ins.set_ylim(1e-3, 1.5)
+    ins.set_xlim(0, 10)
+    ins.set_xticks([0, 5, 10])
+    ins.set_yticks([])
+    ins.set_xlabel("µm", fontsize=7, labelpad=0)
+    ins.set_ylabel("pull", fontsize=7, labelpad=1)
+    ins.tick_params(labelsize=6, length=2, pad=1)
+    ins.set_facecolor((1, 1, 1, 0.92))
+
+    # 3 -- starting profiles
+    ax = axes[2]
+    seed = s["seed"]
+    seeded = [s["names"][s["groups"][k]] if k >= 0 else "" for k in seed.labels[vis]]
+    polys(ax, src.cell[vis], faces=[type_color(t) if t else UNSEEDED for t in seeded],
+          edges="white", lw=0.9, alpha=0.85)
+    sc.hot_outline(ax, color="k")
+
+    # 4 -- tug of war
+    ax = axes[3]
+    draw_tug(sc, ax, fontsize=10, length=12.0)
+    ax.text(SIDE_UM / 2, SIDE_UM - 2, "pull = reach × size × cell profile", ha="center",
+            va="bottom", fontsize=9.5, zorder=8,
+            bbox={"fc": "white", "ec": "#c4c7cf", "boxstyle": "round,pad=0.35"})
+
+    # 5 -- final call
+    ax = axes[4]
+    zt = s["zoom_t"]
+    gx, gy = xy(data.x[zt], data.y[zt])
+    t = sc.assigned_name("final")
+    polys(ax, src.cell[vis], edges="#c4c7cf", lw=0.5)
+    sc.hot_outline(ax, lw=1.4)
+    bg = t == ""
+    ax.scatter(gx[bg], gy[bg], c=BACKGROUND, s=1.5, lw=0, zorder=2)
+    ax.scatter(gx[~bg], gy[~bg], c=[type_color(x) for x in t[~bg]], s=2.2, lw=0, zorder=3)
+
+    for ax in axes:
+        frame(ax, scale_bar=ax is axes[4])
+
+    titles = ["1  Build the cells", "2  Learn the arm's reach", "3  Initialize cell profiles",
+              "4  Tug of war", "5  Final call"]
+    captions = [
+        "Merge nucleus and membrane\noutlines into one list of cells.",
+        "Each cell's cloud: steep core,\nlong tail. Learned once, shared.",
+        "Leiden-cluster the nuclear counts;\neach cell starts from its cluster.",
+        "",
+        "Each transcript goes to one cell\nor background → CELL×GENE matrix.",
+    ]
+    for x, title, cap in zip(x0, titles, captions):
+        fig.text(x, top + 0.025, title, fontsize=13, fontweight="bold", ha="left",
+                 va="bottom")
+        fig.text(x, OVERVIEW_BOTTOM - 0.03, cap, fontsize=10, ha="left", va="top",
+                 color="#3a3d4a", linespacing=1.35)
+
+    # step 4's loop, drawn under its panel
+    cx, cy = x0[3] + side / 2, OVERVIEW_BOTTOM - 0.1
+    box = {"fc": "#f3f4f8", "ec": "#9aa0ad", "boxstyle": "round,pad=0.4"}
+    left_box = fig.text(cx - side * 0.27, cy, "reassign\ntranscripts", ha="center",
+                        va="center", fontsize=9.5, bbox=box)
+    right_box = fig.text(cx + side * 0.27, cy, "update each\ncell's profile", ha="center",
+                         va="center", fontsize=9.5, bbox=box)
+    for start, end, rad in (((cx - side * 0.12, cy + 0.035), (cx + side * 0.12, cy + 0.035), -0.5),
+                            ((cx + side * 0.12, cy - 0.035), (cx - side * 0.12, cy - 0.035), -0.5)):
+        fig.add_artist(FancyArrowPatch(start, end, transform=fig.transFigure,
+                                       connectionstyle=f"arc3,rad={rad}", arrowstyle="-|>",
+                                       mutation_scale=12, lw=1.4, color="#3a3d4a"))
+    del left_box, right_box
+
+    # arrows between the steps
+    for k in range(4):
+        y = OVERVIEW_BOTTOM + OVERVIEW_PANEL / 2
+        fig.add_artist(FancyArrowPatch((x0[k] + side + 0.004, y), (x0[k + 1] - 0.004, y),
+                                       transform=fig.transFigure, arrowstyle="-|>",
+                                       mutation_scale=18, lw=2, color="#3a3d4a"))
+
+    # brackets: steps 1-2 model space, steps 3-4 model expression
+    y = top + 0.12
+    for a, b, label in ((0, 1, "where a cell's transcripts land  (space)"),
+                        (2, 3, "which genes a cell makes  (expression)")):
+        xa, xb = x0[a], x0[b] + side
+        fig.add_artist(plt.Line2D([xa, xa, xb, xb], [y - 0.02, y, y, y - 0.02],
+                                  transform=fig.transFigure, color="#3a3d4a", lw=1.2))
+        fig.text((xa + xb) / 2, y + 0.012, label, ha="center", va="bottom", fontsize=11,
+                 color="#3a3d4a", style="italic")
+
+    # one legend for the cell-type colours of panels 3-5
+    present = [n for n in dict.fromkeys(names[vis]) if isinstance(n, str)]
+    handles = [plt.Line2D([], [], ls="", marker="s", color=type_color(n), label=n,
+                          markersize=8) for n in present]
+    handles += [plt.Line2D([], [], ls="", marker="s", color=UNSEEDED, markeredgecolor=EDGE,
+                           label="too few nuclear counts", markersize=8),
+                plt.Line2D([], [], ls="", marker="s", color=BACKGROUND, label="background",
+                           markersize=8)]
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False,
+               fontsize=9.5, bbox_to_anchor=(0.5, -0.005))
+    for ext in ("png", "svg"):
+        fig.savefig(OUT / f"overview.{ext}", dpi=220, bbox_inches="tight",
+                    facecolor="white")
+    plt.close(fig)
+    log.info("wrote %s", OUT / "overview.png")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--refit", action="store_true")
@@ -546,7 +701,8 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     sc = Scene(state)
     log.info("macrophage %s: final type %s", sc.src.ids[sc.hot], sc.type_name("final")[sc.hot])
-    for draw in (step1_cells, step2_reach, step3_profiles, step4_tug, step5_final, own_profile):
+    for draw in (step1_cells, step2_reach, step3_profiles, step4_tug, step5_final, own_profile,
+                 overview):
         draw(sc)
 
 
