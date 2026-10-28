@@ -1,10 +1,10 @@
 #import "../components.typ": *
 
-= Results
+= Results <sec_results>
 
 == What we measure <ch02_sec_design>
 
-All results in this chapter come from the whole slide of the Xenium Human Lung Cancer dataset. We compare three CELL#sym.times;GENE matrices built from the same transcripts:
+All results in this chapter come from the whole slide of the Xenium Human Lung Cancer dataset @xenium_lung2024. We compare three CELL#sym.times;GENE matrices built from the same transcripts:
 
 - *Nuclear*: count the transcripts that fall inside each nucleus polygon, produced by our SpatialX pipeline.
 - *Xenium cell*: count the transcripts that fall inside each cell polygon of the vendor's segmentation.

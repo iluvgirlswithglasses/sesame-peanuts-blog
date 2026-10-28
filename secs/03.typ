@@ -1,5 +1,5 @@
 
-= Our approach
+= Our approach <sec_approach>
 
 Sesame-peanuts takes the transcripts list, the nuclei segmentation and, if available, the membrane segmentation, and returns a CELL#sym.times;GENE matrix. In between are five steps (@fig_ch03_overview).
 
