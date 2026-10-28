@@ -24,5 +24,5 @@ Consider a gene that one macrophage truly up-regulates. If its pull on that gene
 
 Because each cell's pull follows its own counts, a cell that makes more of a gene pulls harder for it, and a cell that makes less pulls less. Its deviations from the cluster are kept, not corrected away.
 
-
+#pagebreak()
 

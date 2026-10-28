@@ -140,3 +140,6 @@ Planted transcripts are scattered around the cell that made them. If we scattere
 ) <fig_ch02_synthetic>
 
 So denoising does have a small cost. Where a macrophage and a tumour cell overlap, sesame-peanuts gives some of the macrophage's own transcripts to the tumour, and the effect shrinks. But the direction of the change and the order of the effects stay right, under every kernel. The two kinds of error are not equally harmful: a polygon matrix reports a discovery that does not exist, while sesame-peanuts reports a real one as somewhat smaller than it is.
+
+#pagebreak()
+
