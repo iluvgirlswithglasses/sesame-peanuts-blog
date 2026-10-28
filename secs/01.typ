@@ -1,84 +1,96 @@
-
 #import "../components.typ": *
 
 = Introduction
 
 == Motivations
 
-In single-cell spatial transcriptomics, many downstream analyses are done on the CELLxGENE expression matrix. The process of creating this matrix -- transcript-to-cell assignment -- is commonly done by assigning each transcript to a cell whose polygon it falls in. However, tissues are physically 3D objects, whereas the images are 2D; should we do cell segmentation, we can't recover 3D boundary from a 2D image.
+In single-cell spatial transcriptomics, most downstream analyses run on the CELL#sym.times;GENE expression matrix. This matrix is built by a process called _transcript-to-cell assignment_, which is commonly done by giving each transcript to the cell whose polygon it falls in. But a tissue section is a 3D object imaged in 2D. Where cells overlap in depth, their transcripts also overlap, and no 2D polygon can separate them.
 
 #figure(
   grid(
     columns: (1fr, 1fr),
+    gutter: 4pt,
     image("../imgs/ch01/challenges-1.png"),
     image("../imgs/ch01/challenges-2.png"),
   ),
-  caption: [Image of macrophages sitting very close to, or on top of, many tumour cells. Dataset is Xenium Human Lung Cancer #txt_mute[(!TODO citation here)], marker genes are provided by @proseg2025.],
+  caption: [A crop showing macrophages sitting next to, or on top of, a sheet of tumour cells. The second image shows position of marker transcripts of the crop. Dataset: Xenium Human Lung Cancer @xenium_lung2024; marker genes from @proseg2025.],
 ) <fig_ch01_lung_cancer_demo_region>
 
-@fig_ch01_lung_cancer_demo_region shows the physical limitation of cell segmentation: there is no cut that separate transcripts of macrophages from tumour. Whatever boundary we draw for the macrophage, tumour transcripts are gonna leak in. So what if we just let them mix as-is? There are 3 kind of damages, ordered from least to worst:
+@fig_ch01_lung_cancer_demo_region shows the physical limit of cell segmentation. There is no cut that separates the macrophages' transcripts from the tumour's: whatever boundary we draw, it will include tumour transcripts. If we let them mix as-is, three kinds of damage follow, ordered from least to worst:
 
-+ *Wrong cell-type prediction.* In immunology, depending on how deeply the immune cells infiltrated inside of other cells (inflamed or cancer), their transcripts can be outnumbered by the transcripts of overlapping neighbours. This drowns their true identity, leading to mis-annotation.
-+ *Wrong gene expression.* Even if the cell-type comes out true, albeit with low confidence, the expression of said immune cells is heavily influenced by who the neighbours are.
-+ *False discoveries.* As a consequence of item (2), a tumour marker gene like CAPN8 can look up-regulated in immune cells simply because those immune cells sit next to a tumour that expresses it. Differential expression tests can handle dropout and over-dispersion, but they have no concept of this kind of noise, so the result is false positives.
++ *Wrong cell-type prediction.* An immune cell that infiltrates a tumour or an inflamed tissue can have its transcripts outnumbered by those of the cells it overlaps. Its true identity is drowned, and it is mis-annotated.
++ *Wrong gene expression.* Even when the cell type comes out right, the cell's expression profile is influenced by who its neighbours are.
++ *False discoveries.* As a result of (2), a tumour gene such as CAPN8 can look up-regulated in macrophages simply because they sit next to a tumour that makes it. Differential expression tests handle dropout and over-dispersion, but they have no model of this kind of noise, so it comes out as false positives.
 
 == Problem statement
 
 #grid(
-  columns: (2fr, 1em, 1fr),
+  columns: (2fr, 1em, 1.4fr),
+  align: horizon,
   [
-    In order to handle this leakage, we need to recover the leaked transcripts, in both directions: send the foreign ones that leaked into a polygon back to their real cell, and give each cell back its own transcripts that were stripped outside its polygon. Prior works have their own way to do this, but none really solve the mixing problem.
+    To undo the mixing, we need to move the leaked transcripts in both directions: send the foreign transcripts inside a polygon back to the cell that made them, and give each cell back its own transcripts that landed outside its polygon. Some transcripts belong to no cell at all and should be left as background.
 
-    #txt_mute[!TODO: think of a figure name].
+    In other words, the goal is to link every transcript to the cell that made it (@fig_ch01_assignment), then produce the CELL#sym.times;GENE matrix.
   ],
   [],
-  image("../imgs/ch01/assignment.webp"),
+  [
+    #figure(
+      image("../imgs/ch01/assignment.webp"),
+      caption: [The goal: each transcript linked to the cell that made it, or left as background (#sym.times).],
+    ) <fig_ch01_assignment>
+  ],
 )
 
 == Related works
 
-Baysor @baysor2022 adopts a statistical model of gene expression and the spatial distribution of transcripts, treating the problem as a large mixture model and inferring the assignments of transcripts to cells using expectation maximization. The inference has one flaw, however: its MRF factor rewards neighbouring transcripts for sharing a same cell. So where two cells overlap, it blends their transcripts instead of sorting them apart, and the mixing problem remains.
+Two published methods also use expression to decide where transcripts belong. Neither removes the mixing.
+
+*Baysor* @baysor2022 treats the slide as a mixture model of gene expression and transcript positions, and assigns transcripts to cells with expectation maximization. Each assignment is scored by the three factors of @eq_ch01_baysor, where factor (b) is the problem: it rewards neighbouring transcripts for sharing a cell, so where two cells overlap and their transcripts are mixed, Baysor blends them into one region instead of sorting them apart.
 
 $
   P(x_i, z_i=u | arrow(v)_u) =
   underbrace(P(x_i | arrow(v)_u, z_i=u), "(a) data fit") dot
   underbrace(P_"MRF" (z_i=u | "adj"), "(b) neighbour agreement") dot
-  underbrace(r_u, "(c) redundancy")
+  underbrace(r_u, "(c) prior")
 $ <eq_ch01_baysor>
 
-Proseg @proseg2025 is a promising case: it also models each cell's expression probability and calculates how likely the cell should reclaim transcripts from its neighbours. But in the end it still outputs a cell shape and counts what falls inside, so the mixing problem still remains.
+*Proseg* @proseg2025 comes closer. It also models each cell's expression, and lets cells reclaim transcripts from their neighbours by growing and shrinking their shapes one bin at a time. But its output is still a cell shape, and the matrix counts what falls inside it (@fig_ch01_proseg). Two cells cannot claim the same spot, so where cells overlap, the mixing remains.
 
 #figure(
   grid(
     columns: (1.25fr, 1fr),
     align: horizon,
+    gutter: 4pt,
     image("../imgs/ch01/proseg-reposition.png"),
     image("../imgs/ch01/proseg-segmentation.png"),
   ),
-  caption: "Proseg still relies on segmentation to handle leakage.",
-)
+  caption: [Proseg refines cell shapes, but still counts the transcripts inside each shape. Figures from @proseg2025.],
+) <fig_ch01_proseg>
 
 == Sesame-peanuts
 
-This blog proposes a new transcript-to-cell segmentation method, sesame-peanuts, that is entirely unsupervised, capable of efficiently and accurately sort the mixing transcripts. Formally, its inputs are:
+We propose *sesame-peanuts*, a *completely unsupervised* transcript-to-cell assignment method that sorts mixed transcripts without drawing new boundaries. Its inputs are:
 
-- *Transcripts list* in format $(x, y, g)$ where $g$ is gene
-- *Nuclei segmentation*
-- (Optionally) *membrane segmentation*
+- the *transcripts*, as $(x, y, g)$ where $g$ is the gene;
+- the *nuclei segmentation*;
+- optionally, the *membrane segmentation*.
 
-And its output is:
+Its output is a denoised CELL#sym.times;GENE matrix. We call it denoised because the mixed-in transcripts act as noise on each cell's expression, and sesame-peanuts removes them.
 
-- A denoised CELLxGENE expression matrix.
+The core idea is to give each cell an arm for every gene. The arm stretches out from the cell boundary, and its pull weakens with distance; how far it reaches is learned from the data. How hard it pulls depends on how much the cell makes of that gene. A transcript of gene $g$ at $(x, y)$ goes to the cell whose arm for $g$ pulls hardest there, like a tug of war between neighbouring cells.
 
-The rationale behind the word "denoised" is clear: the mixed transcripts act as noise. Sesame-peanuts sorts them out, so its effect is denoising.
-
-The core idea of sesame-peanuts is to model each cell with an arm for each gene. Each arm stretches out from the cell's polygon. How far it reaches is learned from the data; how hard it pulls depends on how much the cell expresses the gene; the pull force decreases as the distance increase. For this macrophage, the AIF1 cloud is dense which says its pull force is strong; while the MALL cloud is much more faint. Each $(x, y, g)$ transcript is then assigned to cell whose arm for $g$ is strongest at coordinates $(x, y)$. It's like a tug of war. With this mechanism, a cell can reclaim its lost transcripts from other cells' polygon; and likewise, can loose transcripts to its neighbours -- exactly like the problem statement stated.
+@fig_ch01_macrophage_arms shows the arms of the macrophage from @fig_ch01_lung_cancer_demo_region. Its AIF1 and FCGR3A arms are strong, and it wins those transcripts well beyond its outline. Its MALL and CAPN8 arms are faint, so the tumour cells around it win those transcripts, even inside the macrophage's own outline. This is how one mechanism moves transcripts in both directions: a cell reclaims its own transcripts from inside its neighbours' polygons, and gives up foreign ones inside its own.
 
 #figure(
   stack(
+    spacing: 4pt,
     image("../imgs/ch01/prob-cloud.png"),
     image("../imgs/ch01/prob-share.png"),
   ),
-  caption: [A macrophage's arms for 6 genes.],
+  caption: [The arms of one macrophage for two tumour genes, two macrophage genes and two shared genes. Top: how hard the macrophage pulls on each gene. Bottom: who wins the tug of war at each spot (pink means a macrophage wins, blue means a tumour wins). The dots at bottom row are the transcripts.],
 ) <fig_ch01_macrophage_arms>
+
+@sec_results shows how this sorting fixes each of the three aforementioned kinds of damage, and what it may costs. @sec_approach then gives an overview of how sesame-peanuts works.
+
+#pagebreak()
 
