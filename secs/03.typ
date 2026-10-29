@@ -1,14 +1,14 @@
 
 = Our approach <sec_approach>
 
-Sesame-peanuts takes the transcripts, the nuclei segmentation and, if available, the membrane segmentation; then returns a CELL#sym.times;GENE matrix. In between are five steps (@fig_ch03_overview).
+Sesame-peanuts takes the transcripts, the nuclear segmentation and, if available, the membrane segmentation; then returns a CELL#sym.times;GENE matrix. In between are five steps (@fig_ch03_overview).
 
 #figure(
   image("../imgs/ch03/overview.svg"),
   caption: [Overview of sesame-peanuts, on the close-up of @fig_ch01_lung_cancer_demo_region. Step 4 alternates between reassigning transcripts and updating each cell's profile until the assignment settles.],
 ) <fig_ch03_overview>
 
-+ *Build the cells.* If both nuclei and membrane segmentations are given, they are merged into one list of cells.
++ *Build the cells.* If both nuclear and membrane segmentations are given, they are merged into one list of cells.
 + *Learn the arm.* Decide where a cell may reclaim its transcripts.
 + *Initialize cell profiles* (or gene expression of each cell). To know how hard a cell pulls on each gene, we need a first guess of its profile. We get it without any reference or marker list:
   - build an expression matrix from the nuclear counts, and cluster it with Leiden;

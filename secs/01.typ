@@ -20,7 +20,7 @@ In single-cell spatial transcriptomics, most downstream analyses run on the CELL
 
 + *Wrong cell-type prediction.* An immune cell that infiltrates a tumour or an inflamed tissue can have its transcripts outnumbered by those of the cells it overlaps. Its true identity is drowned, and it is mis-annotated.
 + *Wrong gene expression.* Even when the cell type comes out right, the cell's expression profile is influenced by who its neighbours are.
-+ *False discoveries.* As a result of (2), a tumour gene such as CAPN8 can look up-regulated in macrophages simply because they sit next to a tumour that makes it. Differential expression tests handle dropout and over-dispersion, but they have no model of this kind of noise, so it comes out as false positives.
++ *False discoveries.* As a result of (2), a tumour gene such as CAPN8 can look up-regulated in macrophages simply because they sit next to a tumour that makes it. Differential expression tests handle dropout and over-dispersion, but they have no concept of this kind of noise, so it comes out as false positives.
 
 == Problem statement
 
@@ -72,7 +72,7 @@ $ <eq_ch01_baysor>
 We propose *sesame-peanuts*, a *completely unsupervised* transcript-to-cell assignment method that sorts mixed transcripts without drawing new boundaries. Its inputs are:
 
 - the *transcripts*, as $(x, y, g)$ where $g$ is the gene;
-- the *nuclei segmentation*;
+- the *nuclear segmentation*;
 - optionally, the *membrane segmentation*.
 
 Its output is a denoised CELL#sym.times;GENE matrix. We call it denoised because the mixed-in transcripts act as noise on each cell's expression, and sesame-peanuts removes them.

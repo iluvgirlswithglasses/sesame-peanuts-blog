@@ -35,7 +35,7 @@ Each test targets one of the three kinds of damage from the introduction (@tbl_c
 
 When a T cell is squeezed between tumour cells, its polygon also holds tumour transcripts, and the tumour cells around it pick up some of its CD3D. In the embedding, such cells sit between clusters, and a cell-type predictor has to guess.
 
-To see what denoising alone does, we gave sesame-peanuts only the Xenium cell segmentation, with no nuclei, so both matrices start from the same cells. We ran BioTuring's MetaReference prediction on the Xenium cell matrix with and without denoising, and coloured the t-SNE by CD3D (@fig_ch02_tsne). Without denoising, CD3D is scattered across the whole embedding. After denoising, it is concentrated in the T-cell clusters, and fewer cells pass the same CD3D threshold (11,855 against 13,099).
+To see what denoising alone does, we gave sesame-peanuts only the Xenium cell segmentation, with no nuclear, so both matrices start from the same cells. We ran BioTuring's MetaReference prediction on the Xenium cell matrix with and without denoising, and coloured the t-SNE by CD3D (@fig_ch02_tsne). Without denoising, CD3D is scattered across the whole embedding. After denoising, it is concentrated in the T-cell clusters, and fewer cells pass the same CD3D threshold (11,855 against 13,099).
 
 #figure(
   grid(
@@ -117,29 +117,32 @@ A common question in tumour immunology is how macrophages change when they are n
   caption: [Differential expression of macrophages adjacent to tumour against the other macrophages. Red: DE calls that may come from tumour transcripts leaking in.],
 ) <fig_ch02_volcano>
 
-Note that this "spurious" test has a flaw: a gene that tumour cells make can still be genuinely induced in nearby macrophages. A method that simply removed every such signal would score perfectly on this test and still be wrong. The next section checks for exactly that.
+This test has a blind spot: it calls an up-regulation "spurious" whenever tumour cells make more of the gene, yet a macrophage near a tumour can genuinely up-regulate such a gene. The test cannot tell this biology from leakage, so it would even reward an overzealous method that hands every such transcript to the tumour. For sesame-peanuts this is a real risk: a tumour cell that makes far more of a gene pulls hard on it, and could take the macrophage's own transcripts along with the leaked ones, erasing a genuine up-regulation discovery. The next section measures whether it does.
 
 == The cost of denoising <ch02_sec_risks_check>
 
-A denoising method that is overzealous would hide genuine discoveries. If a macrophage near a tumour really does switch on a tumour-like gene, we want to see it. To test this we need a ground truth---which is not really available---so we make one.
+Measuring this needs a ground truth of which cell made which transcript, which is not available in this Xenium Human Lung Cancer dataset, so we must curate it ourselves. Experiments on real biological groundtruth will follow in an extended blog.
 
-We pick eight real genes that tumour cells make in abundance but macrophages rarely do: CYP2B6, TCIM, TFPI, STEAP4, MET, NTN4, EGFR and CFTR. For each, we add a synthetic copy to the panel, and every cell makes it at its cell type's average rate for the original gene. Then we multiply its expression in macrophages 5--10 #sym.mu\m from a tumour by $k = 1$ (no change), 2 or 4, and leave the macrophages more than 30 #sym.mu\m away untouched. The true log#sub[2] fold change between near and far macrophages is therefore 0, 1 or 2.
-
-Planted transcripts are scattered around the cell that made them. If we scattered them exactly the way sesame-peanuts assumes, the test would favour our own method. So we repeat it with three ways of scattering (@fig_ch02_plant).
+We pick eight real genes that tumour cells make in abundance but macrophages rarely do (observed from nuclear matrix): CYP2B6, TCIM, TFPI, STEAP4, MET, NTN4, EGFR and CFTR. For each gene, we add a synthetic copy to the panel. Every cell expresses the copy at its cell type's average expression for the original gene, and its transcripts are scattered around the cell that made them (@fig_ch02_plant). The copies therefore behave like the real genes, the only difference is that we know which cell made each transcript. To ensure unbiased test results, we scattered them using 3 different methods.
 
 #figure(
   image("../imgs/ch02/04-risks-check/leakage-vs-stripping-vis.png"),
-  caption: [Planted synthetic transcripts around the macrophage of @fig_ch01_lung_cancer_demo_region, under the three scattering kernels.],
+  caption: [Planted synthetic transcripts around the macrophage of @fig_ch01_lung_cancer_demo_region, under the three ways of scattering.],
 ) <fig_ch02_plant>
 
-@fig_ch02_synthetic gives the result. When nothing changed ($k = 1$), the polygon matrices report a log#sub[2] fold change of 1.2 to 1.7: they claim that macrophages near tumour make these genes 2.3 to 3.2 times more, when they do not. sesame-peanuts reports $-0.1$ under the fitted and smeared kernels, and 0.4 under the Gaussian one. When the change is real, the polygon matrices overshoot it, while sesame-peanuts undershoots it.
+Then we up-regulate the copies in macrophages 5--10 #sym.mu\m from a tumour by a factor $k$, and leave the macrophages more than 30 #sym.mu\m away untouched. Each value of $k$ is a separate test, with the slide denoised anew each time. Comparing near with far macrophages, a correct matrix should report:
+- $k = 1$ (no change): a log#sub[2] fold change of 0;
+- $k = 2$: a log#sub[2] fold change of 1;
+- $k = 4$: a log#sub[2] fold change of 2.
+
+@fig_ch02_synthetic gives the result. When nothing changed ($k = 1$), the polygon matrices report a log#sub[2] fold change of 1.2 to 1.7: they claim that macrophages near tumour make these genes 2.3 to 3.2 times more, when they do not. sesame-peanuts reports near zero in all three cases. When the change is real, the polygon matrices overshoot it, while sesame-peanuts undershoots it.
 
 #figure(
   image("../imgs/ch02/04-risks-check/leakage-vs-stripping-de.png"),
-  caption: [Reported against true log#sub[2] fold change of the synthetic genes in macrophages near tumour, with 95% intervals, for the three scattering kernels of @fig_ch02_plant.],
+  caption: [Reported against true log#sub[2] fold change of the synthetic genes in macrophages near tumour, with 95% intervals, for the three ways of scattering of @fig_ch02_plant.],
 ) <fig_ch02_synthetic>
 
-So denoising does have a small cost. Where a macrophage and a tumour cell overlap, sesame-peanuts gives some of the macrophage's own transcripts to the tumour, and the effect shrinks. But the direction of the change and the order of the effects stay right, under every kernel. The two kinds of error are not equally harmful: a polygon matrix reports a discovery that does not exist, while sesame-peanuts reports a real one as somewhat smaller than it is.
+So denoising does have a small cost. Where a macrophage and a tumour cell overlap, sesame-peanuts gives some of the macrophage's own transcripts to the tumour, and the effect shrinks. But the direction of the change and the order of the effects stay right under every kind of scattering. The two kinds of error are not equally harmful: a polygon matrix reports a discovery that does not exist, while sesame-peanuts reports a real one as somewhat smaller than it is.
 
 #pagebreak()
 
