@@ -9,7 +9,7 @@
 markers (after the Proseg paper, Methods 3.2.3) and silhouette widths; ``ground-truth`` scores every method on the manually
 curated nuclei and cell types of a lung region. It needs the region's sesame-peanuts
 transcript labels first (``ch02_sesame_labels.py``, on a GPU). Their figures go to
-``05-benchmark/``; ``playground.benchmark`` draws the four that are not from the
+``05-benchmark/``; ``playground.benchmark`` draws the six that are not from the
 ground-truth region, from the run dir alone.
 
 Every step is cached under ``runs/whole-slide-7way`` (delete a file to recompute it).
@@ -22,6 +22,7 @@ Run from the repo root, one stage at a time or all. ``CH02_DATASET`` picks anoth
     uv run python ../sesame-peanuts-blog/scripts/ch02_7way.py quality
     uv run python ../sesame-peanuts-blog/scripts/ch02_7way.py ground-truth   # lung only
     uv run python ../sesame-peanuts-blog/scripts/ch02_7way.py synthetic [--kernel K] [--fold k] [--method M]
+    uv run python ../sesame-peanuts-blog/scripts/ch02_7way.py de        # datasets with de_genes
     uv run python ../sesame-peanuts-blog/scripts/ch02_7way.py figures
 """
 
@@ -46,6 +47,7 @@ from playground.annotate import annotate, drop_controls, filter_cells
 from playground.benchmark import (
     COEXPRESSION_PANELS,
     METHODS,
+    FIGURES,
     BenchmarkRun,
     export_all,
     write_manifest,
@@ -63,6 +65,8 @@ from playground.evals.plant import KERNELS, DisplacementKernel, Planted
 from playground.markers import (
     BREAST_MARKERS,
     KIDNEY_MARKERS,
+    LUNG_DE_NEGATIVES,
+    LUNG_DE_POSITIVES,
     LUNG_MARKERS,
     LUNG_TRANSCRIPT_GROUPS,
     MACROPHAGES,
@@ -89,6 +93,8 @@ DATASETS = {
         nuclei="1790667276_16e7070e4cb4480885180d8d7e300d72",
         cells="1790664002_06ae96f96f2a43989b1c0fc69e7761ad",
         markers=LUNG_MARKERS, source=TUMOR, proseg_args=_NOFACT,
+        # genes of known answer for the near vs far macrophage DE (see markers.py)
+        de_genes=(LUNG_DE_POSITIVES, LUNG_DE_NEGATIVES),
         # manually curated nuclei and cell types of a 510 um square (see ground_truth)
         ground_truth=Path("/home/dat.ln/data/sp-ffpe-lung-cancer")),
     "breast": dict(
@@ -285,9 +291,6 @@ def evals() -> None:
     ann = annotated(mats)
     for m, a in ann.items():
         log.info("%s: %s", m, a.obs["cell_type"].value_counts().to_dict())
-        path = RUNS / f"{m}-de.parquet"
-        if not path.exists():
-            spurious_de.tumor_adjacent_de(a, mpp=MPP, source=SOURCE, n_cpus=16).to_parquet(path)
     rows = {}
     for m, a in ann.items():
         t = contamination.contamination_table(a, MARKERS[SOURCE], mpp=MPP, source=SOURCE)
@@ -570,13 +573,64 @@ def synthetic(kernels, folds, methods) -> dict[str, pd.DataFrame]:
 
 
 # ---- stage 4: figures ----------------------------------------------------------------------
+# ---- stage 4: near vs far macrophage DE on genes of known answer -------------------------
+DE_CFG = spurious_de.DEConfig()
+ALVEOLAR = "Alveolar macrophage program"
+
+
+def marker_de_run(
+    mats: dict[str, ad.AnnData], positives: dict[str, int], negatives: list[str],
+    groups: dict[str, str],
+) -> tuple[pd.DataFrame, pd.DataFrame]:  # fmt: skip
+    """The labelled DE table (long, ``method`` column) and the scores (index method) of
+    run name -> matrix, every method on the selected macrophages every method but the
+    partial ones has a row for."""
+    sc = slide_cells()
+    keep = synthetic_slide.selected(sc, reference(), SYN_CFG)
+    counts = {m: spurious_de.nucleus_counts(a, sc.sources) for m, a in mats.items()}
+    full = [c.obs_names for m, c in counts.items() if METHODS[m].synthetic not in PARTIAL]
+    design = spurious_de.design_cells(sc, keep, full, min_cells=DE_CFG.min_cells)
+    log.info("DE design: %d macrophages (%d near) in %d tiles", len(design),
+             design["near"].sum(), design["tile"].nunique())
+    tables, scores = [], {}
+    for m, c in counts.items():
+        t, scores[m] = spurious_de.near_far_de(c, design, positives, negatives, cfg=DE_CFG,
+                                               n_cpus=16)
+        rank = {g: i for i, g in enumerate(groups)}  # drawing order of the labelled genes
+        tables.append(t.assign(method=m, group=t.index.map(groups).fillna(""),
+                               order=t.index.map(rank).fillna(-1).astype(int)))
+        log.info("%s: %s", m, scores[m].round(3).to_dict())
+    calls = pd.concat(tables).rename_axis("gene").reset_index()
+    return calls, pd.DataFrame(scores).T.rename_axis("method")
+
+
+def de_stage() -> None:
+    """``marker-de.parquet`` and ``marker-de-scores.parquet``: near vs far macrophage DE
+    on the genes of known answer of the dataset (``de_genes``)."""
+    if "de_genes" not in _D:
+        log.info("%s has no genes of known answer: no DE stage", DATASET)
+        return
+    pos, neg_groups = _D["de_genes"]
+    neg = [g for gs in neg_groups.values() for g in gs]
+    groups = {**{g: ALVEOLAR for g in pos},
+              **{g: grp for grp, gs in neg_groups.items() for g in gs}}
+    calls, scores = marker_de_run(matrices(), pos, neg, groups)
+    calls.to_parquet(RUNS / "marker-de.parquet")
+    scores.to_parquet(RUNS / "marker-de-scores.parquet")
+    print(scores[["tp", "fp", "fn", "precision", "recall", "f1", "fpr", "coverage"]].round(3))
+
+
+def bench_name(entry) -> str:
+    """File name of a ``playground.benchmark`` entry point in ``05-benchmark/``."""
+    return next(name for name, draw in FIGURES.items() if draw is entry)
+
+
 def figures() -> None:
     from playground.figures import (
         contamination_profiles,
         save_figure,
         tradeoff,
         umap_grid,
-        volcano_grid,
     )  # fmt: skip
     colors = {NAMES[m]: COLORS[m] for m in NAMES}
     run = BenchmarkRun(RUNS, dpi=DPI)
@@ -610,15 +664,15 @@ def figures() -> None:
     fig.axes[0].set_title(f"{title} markers in macrophages", loc="left")
     save(fig, "02-expression/precision-recall-tradeoff-by-dist.png")
 
-    de = {NAMES[m]: pd.read_parquet(cached_path(RUNS / f"{m}-de.parquet")) for m in NAMES}
-    spurious = {m: spurious_de.spurious_fraction(t) for m, t in de.items()}
-    print(pd.DataFrame({m: {"DE": int(t["is_de"].sum()), "spurious": spurious[m],
-                            "n_spurious": int(t["is_spurious"].sum()),
-                            "top": ", ".join(t[t["is_de"]].nsmallest(6, "pvalue").index)}
-                        for m, t in de.items()}).T)
-    save(volcano_grid(de, spurious), "03-dge/precision-recall-de.png")
+    if (RUNS / "marker-de.parquet").exists():
+        print(run.marker_de_scores[["tp", "fp", "fn", "precision", "recall", "f1", "fpr"]]
+              .round(3))
+        volcano = run.marker_de_volcano()
+        save(volcano, "03-dge/precision-recall-de.png")
+        save(volcano, f"05-benchmark/{bench_name(BenchmarkRun.marker_de_volcano)}")
+        save(run.marker_de(), f"05-benchmark/{bench_name(BenchmarkRun.marker_de)}")
 
-    # the 05-benchmark figures: four from the run dir alone, then the ground-truth ones
+    # the 05-benchmark figures from the run dir alone, then the ground-truth ones
     print(run.quality.round(4))
     for path in export_all(run, OUT / "05-benchmark", only=(
             "assigned_and_high_quality", "spurious_coexpression", "umap_silhouette")):
@@ -626,7 +680,7 @@ def figures() -> None:
     if any(SYN_RUNS.glob("pooled-*.parquet")):
         fig = run.synthetic_de()
         save(fig, "04-risks-check/leakage-vs-stripping-de.png")
-        save(fig, "05-benchmark/4-synthetic-de-fold-change-recovery.png")
+        save(fig, f"05-benchmark/{bench_name(BenchmarkRun.synthetic_de)}")
     ground_truth_figures(save, colors)
 
 
@@ -674,7 +728,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     p = argparse.ArgumentParser()
     p.add_argument("stage", choices=["matrices", "evals", "quality", "ground-truth", "synthetic",
-                                  "figures", "all"])
+                                  "de", "figures", "all"])
     p.add_argument("--kernel", action="append")
     p.add_argument("--fold", action="append", type=float)
     p.add_argument("--method", action="append")
@@ -694,6 +748,8 @@ def main() -> None:
     if args.stage in ("synthetic", "all"):
         synthetic(args.kernel or list(KERNELS), args.fold or list(SYN_CFG.folds),
                   args.method or list(SYN_METHODS))
+    if args.stage in ("de", "all"):
+        de_stage()
     if args.stage in ("figures", "all"):
         figures()
 
