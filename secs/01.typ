@@ -20,7 +20,7 @@ In single-cell spatial transcriptomics, most downstream analyses run on the CELL
 
 + *Wrong cell-type prediction.* An immune cell that infiltrates a tumour or an inflamed tissue can have its transcripts outnumbered by those of the cells it overlaps. Its true identity is drowned, and it is mis-annotated.
 + *Wrong gene expression.* Even when the cell type comes out right, the cell's expression profile is influenced by who its neighbours are.
-+ *False discoveries.* As a result of (2), a tumour gene such as CAPN8 can look up-regulated in macrophages simply because they sit next to a tumour that makes it. Differential expression tests handle dropout and over-dispersion, but they have no concept of this kind of noise, so it comes out as false positives.
++ *False discoveries.* As a result of (2), a tumour gene such as CAPN8 can look up-regulated in macrophages simply because they sit next to a tumour that makes it. This leads to false discoveries in differential expression tests.
 
 == Problem statement
 
@@ -43,7 +43,7 @@ In single-cell spatial transcriptomics, most downstream analyses run on the CELL
 
 == Related works
 
-Two published methods also use expression to decide where transcripts belong. Neither removes the mixing.
+Two published methods also have similar problem statement -- which is deciding where transcripts belong using probabilistic models. Neither removes the mixing.
 
 *Baysor* @baysor2022 treats the slide as a mixture model of gene expression and transcript positions, and assigns transcripts to cells with expectation maximization. Each assignment is scored by the three factors of @eq_ch01_baysor, where factor (b) is the problem: it rewards neighbouring transcripts for sharing a cell, so where two cells overlap and their transcripts are mixed, Baysor blends them into one region instead of sorting them apart.
 
@@ -77,20 +77,5 @@ We propose *sesame-peanuts*, a *completely unsupervised* transcript-to-cell assi
 
 Its output is a denoised CELL#sym.times;GENE matrix. We call it denoised because the mixed-in transcripts act as noise on each cell's expression, and sesame-peanuts removes them.
 
-The core idea is to give each cell an arm for every gene. The arm stretches out from the cell boundary, and its pull weakens with distance; how far it reaches is learned from the data. How hard it pulls depends on how much the cell makes of that gene. A transcript of gene $g$ at $(x, y)$ goes to the cell whose arm for $g$ pulls hardest there, like a tug of war between neighbouring cells.
-
-@fig_ch01_macrophage_arms shows the arms of the macrophage from @fig_ch01_lung_cancer_demo_region. Its AIF1 and FCGR3A arms are strong, and it wins those transcripts well beyond its outline. Its MALL and CAPN8 arms are faint, so the tumour cells around it win those transcripts, even inside the macrophage's own outline. This is how one mechanism moves transcripts in both directions: a cell reclaims its own transcripts from inside its neighbours' polygons, and gives up foreign ones inside its own.
-
-#figure(
-  stack(
-    spacing: 4pt,
-    image("../imgs/ch01/prob-cloud.png"),
-    image("../imgs/ch01/prob-share.png"),
-  ),
-  caption: [The arms of one macrophage for two tumour genes, two macrophage genes and two shared genes. Top: how hard the macrophage pulls on each gene. Bottom: who wins the tug of war at each spot (pink means a macrophage wins, blue means a tumour wins). The dots at bottom row are the transcripts.],
-) <fig_ch01_macrophage_arms>
-
 @sec_results shows how this sorting fixes each of the three aforementioned kinds of damage, and what it may costs. @sec_approach then gives an overview of how sesame-peanuts works.
-
-#pagebreak()
 

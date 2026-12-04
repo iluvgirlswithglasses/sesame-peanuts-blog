@@ -1,7 +1,7 @@
 #import "./lib.typ": ams-article, theorem, proof
 
 #show: ams-article.with(
-  title: [(Draft) The blog of Sesame-peanuts transcript-to-cell assignment],
+  title: [The blog of Sesame-peanuts transcript-to-cell assignment],
   authors: (
     (
       name: "Luu Nam Dat",

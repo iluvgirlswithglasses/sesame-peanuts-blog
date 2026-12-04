@@ -1,29 +1,22 @@
 
-= Our approach <sec_approach>
+= Methodology <sec_approach>
 
-Sesame-peanuts takes the transcripts, the nuclear segmentation and, if available, the membrane segmentation; then returns a CELL#sym.times;GENE matrix. In between are five steps (@fig_ch03_overview).
+The core idea is to give each cell an arm for every gene. The arm stretches out from the cell boundary, and its pull weakens with distance; how far it reaches is learned from the data. How hard it pulls depends on how much the cell makes of that gene. A transcript of gene $g$ at $(x, y)$ goes to the cell whose arm for $g$ pulls hardest there, like a tug of war between neighbouring cells.
+
+@fig_ch01_macrophage_arms shows the arms of the macrophage from @fig_ch01_lung_cancer_demo_region. Its AIF1 and FCGR3A arms are strong, and it wins those transcripts well beyond its outline. Its MALL and CAPN8 arms are faint, so the tumour cells around it win those transcripts, even inside the macrophage's own outline. This is how one mechanism moves transcripts in both directions: a cell reclaims its own transcripts from inside its neighbours' polygons, and gives up foreign ones inside its own; thus making its and it's neighbours' expression less noisy.
 
 #figure(
-  image("../imgs/ch03/overview.svg"),
-  caption: [Overview of sesame-peanuts, on the close-up of @fig_ch01_lung_cancer_demo_region. Step 4 alternates between reassigning transcripts and updating each cell's profile until the assignment settles.],
-) <fig_ch03_overview>
+  stack(
+    spacing: 4pt,
+    image("../imgs/ch01/prob-cloud.png"),
+    image("../imgs/ch01/prob-share.png"),
+  ),
+  caption: [The arms of one macrophage for two tumour genes, two macrophage genes and two shared genes. Top: how hard the macrophage pulls on each gene. Bottom: who wins the tug of war at each spot (pink means a macrophage wins, blue means a tumour wins). The dots at bottom row are the transcripts.],
+) <fig_ch01_macrophage_arms>
 
-+ *Build the cells.* If both nuclear and membrane segmentations are given, they are merged into one list of cells.
-+ *Learn the arm.* Decide where a cell may reclaim its transcripts.
-+ *Initialize cell profiles* (or gene expression of each cell). To know how hard a cell pulls on each gene, we need a first guess of its profile. We get it without any reference or marker list:
-  - build an expression matrix from the nuclear counts, and cluster it with Leiden;
-  - merge clusters with similar average profiles, since Leiden tends to split one cell type into several sub-states;
-  - start each cell from the average profile of its cluster.
-+ *Tug of war.* Each cell's pull on a transcript is its reach (step 2) times its size times its profile for that gene. The transcripts are shared out according to these pulls, then each cell updates its own profile from the transcripts it now holds. The cluster profile of step 3 is only a starting point: every cell ends up with a profile of its own.
-+ *Final call.* Each transcript is given to one cell, or left as background. Counting the assigned transcripts gives the CELL#sym.times;GENE matrix, with one row per cell, so it can be compared row by row with a segmentation-based matrix.
+The only unknown variables of this methodology are:
+- The arm's reach
+- Gene expression of individual cells
 
-== Why each cell keeps its own profile <sec_ch03_own_profile>
-
-Step 4 is what sets sesame-peanuts apart. The simpler alternative would be to fix each cell's profile to its cluster average, and reassign transcripts by distance and cluster membership only. That works for cell-type prediction, but it erases exactly what differential expression is looking for: cells that make a gene _more_ or _less_ than their cluster's average.
-
-Take a macrophage that truly up-regulates a gene. If its pull on that gene is pinned to the macrophage average, it pulls too weakly, and the transcripts of that gene go to its neighbours, resulting in the up-regulation being shrunk back towards the average. If instead it truly down-regulates a gene, the pinned profile pulls too strongly, and it collects that gene's transcripts from its neighbours, resulting in the down-regulation being filled back in. Either way, pinning the profile makes every cell look more like its cluster than it is.
-
-Because each cell's pull follows its own counts, a cell that makes more of a gene pulls harder for it, and a cell that makes less pulls less. Its deviations from the cluster are therefore kept. This is why, in @ch02_sec_risks_check, sesame-peanuts still detects a real change in macrophages near tumour, while reporting none where there is none.
-
-#pagebreak()
+All of which are learnt fully unsupervised from the data, without any prior knowledge.
 
